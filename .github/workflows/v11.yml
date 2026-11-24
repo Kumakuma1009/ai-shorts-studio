@@ -6,7 +6,11 @@ on:
         description: 'plan (no API), offline-test (synthetic video), kling (paid)'
         type: choice
         default: plan
-        options: [plan, offline-test, kling]
+        options: [plan, offline-test, kling, recover]
+      request_id:
+        description: Original fal request ID (recover only)
+        type: string
+        default: ''
       mode:
         description: 'eco = 5 seconds slowed to 10; native = 10 seconds'
         type: choice
@@ -34,7 +38,7 @@ jobs:
   render:
     if: ${{ vars.STUDIO_ACTIONS_ENABLED == 'true' && vars.STUDIO_STATE_ENABLED != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,13 +58,14 @@ jobs:
       - name: Make one draft
         env:
           PROVIDER: ${{ inputs.provider }}
+          REQUEST_ID: ${{ inputs.request_id }}
           MODE: ${{ inputs.mode }}
           GENRE: ${{ inputs.genre }}
           CONFIRMED: ${{ inputs.confirmed }}
           MAX_USD: ${{ inputs.max_usd }}
           FAL_KEY: ${{ secrets.FAL_KEY }}
         run: |
-          args=(--provider "$PROVIDER" --mode "$MODE" --genre "$GENRE" --max-usd "$MAX_USD" --out out/v11)
+          args=(--provider "$PROVIDER" --mode "$MODE" --genre "$GENRE" --max-usd "$MAX_USD" --out out/v11 --request-id "$REQUEST_ID")
           if [[ "$CONFIRMED" == true ]]; then args+=(--confirmed); fi
           python v11.py "${args[@]}"
       - name: Save draft, source, or receipt

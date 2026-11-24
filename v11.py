@@ -32,6 +32,26 @@ def make_plan(genre, seed, metrics, mode):
                         "and frantic or impossible movements.")
     return p
 
+def fal_job(p,key,receipt,cap):
+    quote=v10.paid_quote(key,p["seconds"],cap)
+    v10.write(receipt,dict(provider="fal",state="submission_pending",estimated_usd=quote))
+    result=v10.json_http("https://queue.fal.run/"+MODEL,key,"queue.fal.run",{"prompt":p["prompt"],"duration":str(p["seconds"]),"aspect_ratio":"9:16","negative_prompt":NEGATIVE,"enable_safety_checker":True})
+    job=v10.valid_id(result["request_id"])
+    v10.write(receipt,dict(provider="fal",state="accepted",job_id=job,estimated_usd=quote))
+    return poll_job(key,job,result["status_url"],result["response_url"]),job,quote
+
+def poll_job(key,job,status_url,response_url):
+    import time
+    deadline=time.monotonic()+3600
+    while time.monotonic()<deadline:
+        status=v10.json_http(status_url,key,"queue.fal.run").get("status")
+        if status=="COMPLETED":
+            return v10.json_http(response_url,key,"queue.fal.run")["video"]["url"]
+        if status not in ("IN_QUEUE","IN_PROGRESS"):
+            raise RuntimeError("Unexpected fal status; check original job")
+        time.sleep(12)
+    raise RuntimeError("60-minute wait expired; recover original job, do not resubmit")
+
 def paid_gate(confirmed, cap, key):
     if not confirmed or not key:
         raise ValueError("Explicit paid approval and FAL_KEY required")
@@ -94,11 +114,12 @@ def finish(source, out, p):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--provider",choices=["plan","kling","offline-test"],default="plan")
+    ap.add_argument("--provider",choices=["plan","kling","offline-test","recover"],default="plan")
     ap.add_argument("--mode",choices=["eco","native"],default="eco")
     ap.add_argument("--genre",choices=["auto",*v10.CONCEPTS],default="dance")
     ap.add_argument("--confirmed",action="store_true")
     ap.add_argument("--max-usd",default="0")
+    ap.add_argument("--request-id",default="")
     ap.add_argument("--seed",type=int)
     ap.add_argument("--out",type=Path,default=Path("out/v11"))
     a = ap.parse_args()
@@ -123,10 +144,21 @@ def main():
         key = os.getenv("FAL_KEY")
         paid_gate(a.confirmed,a.max_usd,key)
         # V10 checks live pricing before one explicit submission and saves job ID.
-        url,job,quote = v10.fal_job(p,key,receipt,a.max_usd)
+        url,job,quote = fal_job(p,key,receipt,a.max_usd)
         partial = a.out/"source.partial"
         v10.download(url,partial)
         partial.replace(source)
+    elif a.provider == "recover":
+        key=os.getenv("FAL_KEY")
+        if not key or not a.request_id: raise ValueError("FAL_KEY and original request ID required")
+        job=v10.valid_id(a.request_id)
+        root="https://queue.fal.run/fal-ai/kling-video/requests/"+job
+        v10.write(receipt,dict(provider="fal",state="recovering",job_id=job))
+        url=poll_job(key,job,root+"/status",root)
+        partial=a.out/"source.partial"
+        v10.download(url,partial)
+        partial.replace(source)
+        quote="0"
     else:
         # Clearly synthetic fixture: never submitted to an AI provider.
         v9.ff("-f","lavfi","-i",
@@ -134,7 +166,7 @@ def main():
               "-c:v","libx264","-pix_fmt","yuv420p",source)
     qa = finish(source,a.out,p)
     manifest = dict(p,**qa,job_id=job,estimated_usd=quote,
-                    video_jobs_submitted=int(job is not None),
+                    video_jobs_submitted=int(a.provider=="kling"),
                     synthetic_test=a.provider=="offline-test",
                     publication="manual review required; never publish test fixture",
                     containsSyntheticMedia=True,
@@ -183,7 +215,7 @@ def self_test():
             with TemporaryDirectory() as td, patch.object(v10,"paid_quote",return_value="0.35"), patch.object(v10,"json_http",side_effect=[
                 dict(request_id="mock",status_url="https://queue.fal.run/status",response_url="https://queue.fal.run/result"),
                 {"status":"COMPLETED"},{"video":{"url":"https://fal.media/test"}}]) as api:
-                v10.fal_job(make_plan("dance",42,[],"eco"),"mock",Path(td)/"job.json","0.35")
+                fal_job(make_plan("dance",42,[],"eco"),"mock",Path(td)/"job.json","0.35")
                 payload=api.call_args_list[0].args[3]
                 self.assertEqual(payload["duration"],"5")
                 self.assertEqual(payload["aspect_ratio"],"9:16")
