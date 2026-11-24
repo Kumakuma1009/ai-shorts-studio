@@ -1,0 +1,32 @@
+2026-11-24 / V10 調査・設計根拠
+
+実物確認：ユーザー提供のTikTok動画（約22.7秒、末尾にTikTok画面含む）とV9の生成結果を比較。
+参考動画は2匹の写実的な猫が全身を見せて同じ場所で関節を動かす。背景に統一感があり説明字幕は不要。Kling 3.0の表示がある。
+V9はFLUX画像3枚を使用した2D合成（manifest参照）。関節が動かないため、本番は動画生成モデルに切り替える。
+
+外部調査（公開情報。内部インプレッション、視聴維持率、利益を検証したものではない）：
+- 3匹の猫のダンスが2026年中頃に数千万再生規模になったとの報告： https://knowyourmeme.com/memes/three-kittens-dancing-the-dark-triad
+- La Calabazaの猫ダンスは約2930万再生との第三者報告： https://starbelo.com/use-case/la-calabaza-ai-dancing-kittens-tiktok-29m-plays/
+- 別の猫ダンスの560万再生事例： https://remakethetrend.com/trends/cat-stage-dance-ai-trend/
+- YouTube AI猫の人気検索サンプル： https://www.veedio.co/trending/youtube-shorts/ai-cats
+- 参考事例は商業的な生成ツールの宣伝記事も含む。再生数は独立に検証していない。成功例に偏りがあり、再生保証なし。
+- YouTube公式の指標： https://support.google.com/youtube/answer/12220281
+- YouTubeの独自性・量産コンテンツに関する規定： https://support.google.com/youtube/answer/1311392
+- TikTokのAI表示： https://support.tiktok.com/en/using-tiktok/creating-videos/ai-generated-content
+- TikTok Creator Rewardsは1分以上等の要件： https://support.tiktok.com/en/business-and-creator/creator-rewards-program/how-is-the-creator-rewards-program-different-from-the-tiktok-creator-fund
+
+設計判断：
+冒頭から動く、全身の見える縦構図、短い単一場面、行動の変化とオチ、終始の構図を近づける。
+同一の振付・音源・動画を転載せず、新規キャラクター設定とオリジナルの動きを指定する。
+リピートされやすさは仮説。自チャンネルのstayed to watch、average percentage viewedで検証。
+ループ評価はサンプルした先頭末尾フレームの差の指標。自然さ、関節、音楽との同期は人間の確認が必要。
+
+API仕様：
+https://github.com/AgnesAI-Labs/skills/blob/main/agnes-ai-models/references/model_catalog.md
+https://fal.ai/models/fal-ai/kling-video/v2.5-turbo/pro/text-to-video/api
+https://fal.ai/docs/documentation/model-apis/pricing
+https://fal.ai/docs/api-reference/inference-api/queue/submit-path
+https://fal.ai/docs/api-reference/inference-api/queue/result
+Agnesの期間限定無料とfalの価格は変更可能。実際の認証情報がないため、実APIは未実行。
+
+検証：V8 16テスト、V9 8テスト、V10 9テスト合格。YAMLをパースし手動起動設定を確認。ローカルのテストパターン動画で10秒のMP4書き出し、デコード、音声、動きチェック、レビュー画像生成に成功。テストパターンは公開用作品ではない。GitHub上での実行、本物のAI動画品質、商用利用権は未検証。既存V8テストにはSQLite ResourceWarningが出たがテスト自体は合格。

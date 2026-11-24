@@ -1,0 +1,52 @@
+AI Shorts Studio V10 / 2026-11-24
+
+【iPhoneでの導入】V8/V9は消さない。追加は2ファイルのみ。
+1. v10.py をリポジトリ最上位へアップロード:
+https://github.com/Kumakuma1009/ai-shorts-studio/upload/main
+2. v10.yml の中身だけをコピーし、以下の新規ファイルの名前を .github/workflows/v10.yml にする:
+https://github.com/Kumakuma1009/ai-shorts-studio/new/main
+   Pythonコードではなく「name: AI Shorts Studio V10」で始まるYAMLを貼る。
+3. Commit changes。V10実行画面:
+https://github.com/Kumakuma1009/ai-shorts-studio/actions/workflows/v10.yml
+既存の STUDIO_ACTIONS_ENABLED=true、STUDIO_STATE_ENABLED!=true が必要。
+GitHub Actionsの無料枠と課金制限も維持すること。
+
+【最初の実行】
+provider=plan、genre=dance、confirmed=false、max_usd=0。
+これは企画書だけのテスト。動画は出ない。API呼び出しもゼロ。
+Artifactsのv10-draftにplan.jsonが出る。
+
+【本物のAI動画：無料候補】
+Agnes公式のプラットフォームでAPI利用権、Flash 720Pの現行価格が0、商用利用条件、課金設定を確認する。
+https://agnes-ai.com/
+https://github.com/AgnesAI-Labs/skills/blob/main/agnes-ai-models/references/model_catalog.md
+無料は期間限定。利用可能か未検証。無料表示がない場合は実行しない。
+GitHub Settings > Secrets and variables > Actions > New repository secret
+Name: AGNES_API_KEY / Secret: 自分で取得したキー（チャットに送らない）
+provider=agnes、genre=dance、confirmed=true、max_usd=0。
+1回だけ12秒の動画生成を提出する。失敗しても静止画への置き換えや有料切替は行わない。
+
+【有料オプション：Kling 2.5 Turbo Pro via fal】
+https://fal.ai/models/fal-ai/kling-video/v2.5-turbo/pro/text-to-video
+料金・商用条件・残高を確認し、FAL_KEYを同じGitHub Secretsに追加する。
+provider=kling、genre=dance、confirmed=true、max_usd=0.70 または自分で承認する額。
+10秒1本。調査時の価格は0.07 USD/秒。実行前に価格APIを確認し、見積が上限を超えたら停止。
+最大設定は3 USD。見積は課金保証ではない。サービス側でも支出制限を設定する。
+日次・月次のハード上限ではない。毎回実行するとその分費用が発生し得る。自動スケジュールなし。
+
+【生成後】
+v10-draftのshort.mp4を確認。review.jpgは9場面、manifest.jsonは制作情報、job.jsonはジョブID。
+エラー時もjob.jsonがあれば保存し、プロバイダ側を確認してから次の実行を決める。安易に再実行しない。
+動画がある場合も関節・顔・足元・背景・構成・音・権利・AI表示を人が確認する。
+1080x1920に正規化するが、元の720Pがネイティブ1080Pになるわけではない。
+BGMはオリジナル合成音。動画内の振付と完全同期する保証はない。元の生成音は使わない。
+YouTube/TikTokの公開投稿は自動化しない。YouTube StudioのAI表示を適切に設定する。
+
+【長期運用】
+新ネタ追加: v10-concepts.jsonをルートに配置（同梱sampleを参考）。7要素はID,タイトル,舞台,冒頭,展開,オチ,終わり。
+成績反映: v10-metrics.jsonをルートに置く。sampleを参考に実際の自チャンネル実績を記入する。
+concept_idの記録があるものは再選択しない。実績が少ない間は探索。各ジャンル5本以上・各100 engaged views以上の2ジャンルで比較。
+実績自動取得・永続台帳・自動公開は未実装。手動記録しない場合は同じ企画が再選択されることがある。
+企画の自動選択はルールベースで、LLMによる無限生成ではない。
+importモードは自作または使用許諾のある8〜13秒の縦動画 v10-input.mp4 を処理する。confirmed=trueが必要。
+V10は既存v9.pyのFFmpeg、音源、Agnes処理を再利用するため、v9.pyは残す。
