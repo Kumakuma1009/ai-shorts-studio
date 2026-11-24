@@ -1,0 +1,36 @@
+name: fal Balance Monitor
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: fal-balance-monitor
+  cancel-in-progress: false
+jobs:
+  balance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read balance
+        env:
+          FAL_BILLING_KEY: ${{ secrets.FAL_BILLING_KEY }}
+        run: |
+          python - <<'PY'
+          import os, json, urllib.request, datetime
+          key = os.environ['FAL_BILLING_KEY']
+          if not key:
+              raise SystemExit('Missing FAL_BILLING_KEY')
+          req = urllib.request.Request('https://api.fal.ai/v1/account/billing?expand=credits', headers={'Authorization': 'Key '+key, 'Accept':'application/json'})
+          with urllib.request.urlopen(req, timeout=30) as response:
+              data = json.load(response)
+          credits = data.get('credits')
+          if credits is None:
+              raise SystemExit('Credit balance missing from response')
+          stamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
+          result = {'checked_at':stamp,'credits':credits}
+          print(json.dumps(result, ensure_ascii=False))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              f.write('## fal credit balance\n\nUpdated: '+stamp+'\n\n```json\n'+json.dumps(credits,ensure_ascii=False,indent=2)+'\n```\n')
+          PY
