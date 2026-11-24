@@ -1,0 +1,75 @@
+name: AI Shorts Studio V11
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: 'plan (no API), offline-test (synthetic video), kling (paid)'
+        type: choice
+        default: plan
+        options: [plan, offline-test, kling]
+      mode:
+        description: 'eco = 5 seconds slowed to 10; native = 10 seconds'
+        type: choice
+        default: eco
+        options: [eco, native]
+      genre:
+        description: Original concept
+        type: choice
+        default: dance
+        options: [dance, comedy, wonder, asmr, auto]
+      confirmed:
+        description: 'Explicitly approve paid Kling generation'
+        type: boolean
+        default: false
+      max_usd:
+        description: 'Maximum estimated USD per job (0 disables paid generation)'
+        type: string
+        default: '0'
+permissions:
+  contents: read
+concurrency:
+  group: shorts-mvp-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  render:
+    if: ${{ vars.STUDIO_ACTIONS_ENABLED == 'true' && vars.STUDIO_STATE_ENABLED != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          python -m pip install -r requirements.txt
+      - name: Offline unit tests
+        run: |
+          python v10.py --self-test
+          python v11.py --self-test
+      - name: Make one draft
+        env:
+          PROVIDER: ${{ inputs.provider }}
+          MODE: ${{ inputs.mode }}
+          GENRE: ${{ inputs.genre }}
+          CONFIRMED: ${{ inputs.confirmed }}
+          MAX_USD: ${{ inputs.max_usd }}
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+        run: |
+          args=(--provider "$PROVIDER" --mode "$MODE" --genre "$GENRE" --max-usd "$MAX_USD" --out out/v11)
+          if [[ "$CONFIRMED" == true ]]; then args+=(--confirmed); fi
+          python v11.py "${args[@]}"
+      - name: Save draft, source, or receipt
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: v11-draft
+          path: |
+            out/v11/
+            !out/v11/source.partial
+          if-no-files-found: ignore
+          retention-days: 3
