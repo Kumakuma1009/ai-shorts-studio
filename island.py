@@ -6,7 +6,12 @@ camera stay identical across shots so viewers can vote 1-5 in the comments.
 
 Design (reuses v12's safety machinery, v9-v12 files are unchanged):
 - shot 1 is text-to-video. Its finished middle frame (frame_shot1.jpg) is
-  then used as the image-to-video starting frame for shots 2-5.
+  then used as the image-to-video starting frame for shots 2-5 in phase
+  "rest". In practice Kling image-to-video kept shot 1's seafood and
+  ignored the different foods in the prompts, so phase "rest-t2v"
+  generates shots 2-5 as text-to-video instead (no starting image), using
+  the exact same prompts; background consistency then relies on the fixed
+  base_prompt wording alone.
 - Paid safety: explicit --confirmed plus a per-job USD cap, live quote check
   before every submission, job IDs saved per attempt, and errors that v12
   marks as "recover the original job" are never resubmitted automatically.
@@ -285,11 +290,13 @@ def generate_shot(cfg, built, *, provider, out, seed, mode, confirmed, max_usd,
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--prompts", type=Path, default=Path("prompts/island.json"))
-    ap.add_argument("--phase", choices=["shot1", "rest", "all"], default="all")
+    ap.add_argument("--phase", choices=["shot1", "rest", "rest-t2v", "all"],
+                    default="all")
     ap.add_argument("--provider", choices=["plan", "offline-test", "kling"],
                     default="plan")
     ap.add_argument("--image-path", default="",
-                    help="Starting frame for shots 2-5 (phase rest)")
+                    help="Starting frame for shots 2-5 (phase rest only; "
+                         "phase rest-t2v is text-to-video and ignores it)")
     ap.add_argument("--audio-path", default="",
                     help="Optional ambient sound file (waves/wind/birds); "
                          "empty = silent. No music is added automatically.")
@@ -346,6 +353,8 @@ def main():
     if a.phase == "rest" and a.provider == "kling" and not a.image_path:
         raise ValueError("phase rest with provider kling needs --image-path "
                          "(the frame saved from shot 1)")
+    if a.phase == "rest-t2v" and a.image_path:
+        log("phase rest-t2v is text-to-video; --image-path is ignored")
 
     if a.phase in ("shot1", "all"):
         results[1] = do_shot(by_id[1], None, None)
@@ -366,6 +375,13 @@ def main():
         for sid in (2, 3, 4, 5):
             results[sid] = do_shot(by_id[sid], rest_image_value,
                                    rest_image_info)
+
+    if a.phase == "rest-t2v":
+        # Text-to-video for shots 2-5: no starting image, so the prompt's
+        # own food is what gets generated (image-to-video kept shot 1's
+        # seafood). Same generate_shot path as shot 1, same safety rules.
+        for sid in (2, 3, 4, 5):
+            results[sid] = do_shot(by_id[sid], None, None)
 
     manifest = dict(plan_doc,
                     results={str(sid): {k: v for k, v in r.items()
@@ -442,6 +458,28 @@ def self_test():
                     encoding="utf-8"))
                 self.assertEqual(len(doc["shots"]), 5)
                 self.assertFalse((out / "shot1.mp4").exists())
+        def test_rest_t2v_plan_mode_no_image(self):
+            with TemporaryDirectory() as td, \
+                    patch.object(v12, "fal_job") as submit, \
+                    patch.object(v12, "resolve_image") as resolve:
+                out = Path(td) / "draft"
+                argv = ["island.py", "--provider", "plan",
+                        "--phase", "rest-t2v",
+                        "--prompts", str(self.cfg_path), "--out", str(out)]
+                with patch.object(sys, "argv", argv):
+                    main()
+                submit.assert_not_called()
+                resolve.assert_not_called()
+                doc = json.loads((out / "plan.json").read_text(
+                    encoding="utf-8"))
+                self.assertEqual(doc["phase"], "rest-t2v")
+                for sid in (2, 3, 4, 5):
+                    plan = json.loads(
+                        (out / f"plan_shot{sid}.json").read_text(
+                            encoding="utf-8"))
+                    self.assertIsNone(plan["image"])
+                    self.assertEqual(plan["model"], v12.MODEL)
+                self.assertFalse((out / "plan_shot1.json").exists())
     r = unittest.TextTestRunner(verbosity=2).run(
         unittest.defaultTestLoader.loadTestsFromTestCase(Tests))
     raise SystemExit(0 if r.wasSuccessful() else 1)
