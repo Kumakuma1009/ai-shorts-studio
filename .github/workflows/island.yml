@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       phase:
-        description: 'shot1 = first cut only, rest = cuts 2-5 from the frame, all = 1-5 in one run'
+        description: 'shot1 = first cut only, rest = cuts 2-5 image-to-video from the frame, rest-t2v = cuts 2-5 text-to-video (no frame; use when image-to-video keeps shot 1 food), all = 1-5 in one run'
         type: choice
         default: shot1
-        options: [shot1, rest, all]
+        options: [shot1, rest, rest-t2v, all]
       provider:
         description: 'plan (no API), offline-test (synthetic video), kling (paid)'
         type: choice
