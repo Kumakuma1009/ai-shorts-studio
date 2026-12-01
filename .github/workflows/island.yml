@@ -1,0 +1,83 @@
+name: AI Shorts Studio Island
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: 'shot1 = first cut only, rest = cuts 2-5 from the frame, all = 1-5 in one run'
+        type: choice
+        default: shot1
+        options: [shot1, rest, all]
+      provider:
+        description: 'plan (no API), offline-test (synthetic video), kling (paid)'
+        type: choice
+        default: plan
+        options: [plan, offline-test, kling]
+      image_path:
+        description: 'Starting frame for phase rest (frame saved from shot 1)'
+        type: string
+        default: 'inputs/island-frame.jpg'
+      audio_path:
+        description: 'Optional ambient sound file in this repo (waves/wind/birds), e.g. inputs/island-ambience.mp3; empty = silent'
+        type: string
+        default: ''
+      confirmed:
+        description: 'Explicitly approve paid Kling generation'
+        type: boolean
+        default: false
+      max_usd:
+        description: 'Maximum estimated USD per job (0 disables paid generation)'
+        type: string
+        default: '0'
+permissions:
+  contents: read
+concurrency:
+  group: shorts-mvp-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  render:
+    if: ${{ vars.STUDIO_ACTIONS_ENABLED == 'true' && vars.STUDIO_STATE_ENABLED != 'true' }}
+    runs-on: ubuntu-latest
+    # Island budget: phase all can mean 5 paid polls (up to 60 min each in the
+    # worst case) plus 5 edits; 150 minutes matches the V12 workflow budget.
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          python -m pip install -r requirements.txt
+      - name: Offline unit tests
+        run: |
+          python v12.py --self-test
+          python island.py --self-test
+      - name: Make island shots
+        env:
+          PHASE: ${{ inputs.phase }}
+          PROVIDER: ${{ inputs.provider }}
+          IMAGE_PATH: ${{ inputs.image_path }}
+          AUDIO_PATH: ${{ inputs.audio_path }}
+          CONFIRMED: ${{ inputs.confirmed }}
+          MAX_USD: ${{ inputs.max_usd }}
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+        run: |
+          args=(--phase "$PHASE" --provider "$PROVIDER" --prompts prompts/island.json --out out/island --max-usd "$MAX_USD")
+          if [[ "$CONFIRMED" == true ]]; then args+=(--confirmed); fi
+          if [[ "$PHASE" != shot1 && -n "$IMAGE_PATH" ]]; then args+=(--image-path "$IMAGE_PATH"); fi
+          if [[ -n "$AUDIO_PATH" ]]; then args+=(--audio-path "$AUDIO_PATH"); fi
+          python island.py "${args[@]}"
+      - name: Save island draft
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: island-draft
+          path: |
+            out/island/
+            !out/island/*.partial
+          if-no-files-found: ignore
+          retention-days: 3
