@@ -1,0 +1,113 @@
+name: AI Shorts Studio V12
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: 'plan (no API), offline-test (synthetic video), kling (paid), recover'
+        type: choice
+        default: plan
+        options: [plan, offline-test, kling, recover]
+      request_id:
+        description: Original fal request ID (recover only)
+        type: string
+        default: ''
+      mode:
+        description: 'eco = 5 seconds slowed to 10; native = 10 seconds'
+        type: choice
+        default: eco
+        options: [eco, native]
+      genre:
+        description: Original concept (ignored when theme/prompt is given)
+        type: choice
+        default: dance
+        options: [dance, comedy, wonder, asmr, auto]
+      theme:
+        description: 'Optional free-text theme; V12 builds the prompt (manual content)'
+        type: string
+        default: ''
+      prompt:
+        description: 'Optional full prompt text; used as-is instead of a catalog plan'
+        type: string
+        default: ''
+      title:
+        description: 'Optional title for theme/prompt plans'
+        type: string
+        default: ''
+      image_url:
+        description: 'Optional public https image URL; switches to image-to-video'
+        type: string
+        default: ''
+      image_path:
+        description: 'Optional image file path in this repository (jpg/png/webp, <=10MB)'
+        type: string
+        default: ''
+      confirmed:
+        description: 'Explicitly approve paid Kling generation'
+        type: boolean
+        default: false
+      max_usd:
+        description: 'Maximum estimated USD per job (0 disables paid generation)'
+        type: string
+        default: '0'
+permissions:
+  contents: read
+concurrency:
+  group: shorts-mvp-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  render:
+    if: ${{ vars.STUDIO_ACTIONS_ENABLED == 'true' && vars.STUDIO_STATE_ENABLED != 'true' }}
+    runs-on: ubuntu-latest
+    # V12 budget: setup/tests + up to 60 min paid poll + download + up to 15 min
+    # FFmpeg edit + QA. V11's 90 minutes could expire during the edit phase.
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          python -m pip install -r requirements.txt
+      - name: Offline unit tests
+        run: |
+          python v10.py --self-test
+          python v11.py --self-test
+          python v12.py --self-test
+      - name: Make one draft
+        env:
+          PROVIDER: ${{ inputs.provider }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          MODE: ${{ inputs.mode }}
+          GENRE: ${{ inputs.genre }}
+          THEME: ${{ inputs.theme }}
+          PROMPT: ${{ inputs.prompt }}
+          TITLE: ${{ inputs.title }}
+          IMAGE_URL: ${{ inputs.image_url }}
+          IMAGE_PATH: ${{ inputs.image_path }}
+          CONFIRMED: ${{ inputs.confirmed }}
+          MAX_USD: ${{ inputs.max_usd }}
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+        run: |
+          args=(--provider "$PROVIDER" --mode "$MODE" --genre "$GENRE" --max-usd "$MAX_USD" --out out/v12 --request-id "$REQUEST_ID")
+          if [[ "$CONFIRMED" == true ]]; then args+=(--confirmed); fi
+          if [[ -n "$THEME" ]]; then args+=(--theme "$THEME"); fi
+          if [[ -n "$PROMPT" ]]; then args+=(--prompt "$PROMPT"); fi
+          if [[ -n "$TITLE" ]]; then args+=(--title "$TITLE"); fi
+          if [[ -n "$IMAGE_URL" ]]; then args+=(--image-url "$IMAGE_URL"); fi
+          if [[ -n "$IMAGE_PATH" ]]; then args+=(--image-path "$IMAGE_PATH"); fi
+          python v12.py "${args[@]}"
+      - name: Save draft, source, or receipt
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: v12-draft
+          path: |
+            out/v12/
+            !out/v12/source.partial
+          if-no-files-found: ignore
+          retention-days: 3
